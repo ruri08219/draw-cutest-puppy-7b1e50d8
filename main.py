@@ -21,6 +21,7 @@ S = 2048  # render size (supersampled 2x; downsampled to 1024x1024)
 OUT_DIR = "/output"
 OUT_PATH = os.path.join(OUT_DIR, "entry.png")
 MAX_BYTES = 1_048_576
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
 
 def clamp(v, lo, hi):
@@ -58,13 +59,12 @@ class Canvas:
         if alpha >= 1.0:
             self.px[off:off + n * 3] = bytes(color) * n
         else:
-            a = alpha
-            ia = 1.0 - a
+            ia = 1.0 - alpha
             for i in range(n):
                 o = off + i * 3
-                self.px[o] = int(color[0] * a + self.px[o] * ia)
-                self.px[o + 1] = int(color[1] * a + self.px[o + 1] * ia)
-                self.px[o + 2] = int(color[2] * a + self.px[o + 2] * ia)
+                self.px[o] = int(color[0] * alpha + self.px[o] * ia)
+                self.px[o + 1] = int(color[1] * alpha + self.px[o + 1] * ia)
+                self.px[o + 2] = int(color[2] * alpha + self.px[o + 2] * ia)
 
     def ellipse(self, cx, cy, rx, ry, color, alpha=1.0):
         """Span-filled ellipse."""
@@ -145,7 +145,7 @@ class Canvas:
             return c
 
         ihdr = struct.pack(">IIBBBBB", self.w, self.h, 8, 2, 0, 0, 0)
-        data = b"\x89PNG\r\n\x1a\n"
+        data = PNG_MAGIC
         data += chunk(b"IHDR", ihdr)
         data += chunk(b"IDAT", comp)
         data += chunk(b"IEND", b"")
@@ -153,27 +153,30 @@ class Canvas:
 
 
 # ---------------- palette: golden puppy in a sunny garden ----------------
-FUR = (232, 178, 100)
-FUR_DARK = (169, 116, 58)
-FUR_MID = (192, 138, 74)
-CREAM = (249, 231, 196)
-CREAM2 = (246, 220, 174)
-DARK = (46, 26, 14)
-NOSE = (74, 44, 24)
-TONGUE = (242, 125, 146)
-TONGUE_LINE = (214, 90, 110)
-COLLAR = (214, 69, 69)
-TAG = (232, 184, 74)
-BLUSH = (245, 163, 163)
-SKY_TOP = (255, 233, 201)
-SKY_BOT = (255, 214, 168)
-GRASS_TOP = (150, 200, 120)
-GRASS_BOT = (118, 172, 92)
-BROW = (242, 205, 146)
-WHITE = (255, 255, 255)
+PALETTE = {
+    "FUR": (232, 178, 100),
+    "FUR_DARK": (169, 116, 58),
+    "FUR_MID": (192, 138, 74),
+    "CREAM": (249, 231, 196),
+    "CREAM2": (246, 220, 174),
+    "DARK": (46, 26, 14),
+    "NOSE": (74, 44, 24),
+    "TONGUE": (242, 125, 146),
+    "TONGUE_LINE": (214, 90, 110),
+    "COLLAR": (214, 69, 69),
+    "TAG": (232, 184, 74),
+    "BLUSH": (245, 163, 163),
+    "SKY_TOP": (255, 233, 201),
+    "SKY_BOT": (255, 214, 168),
+    "GRASS_TOP": (150, 200, 120),
+    "GRASS_BOT": (118, 172, 92),
+    "BROW": (242, 205, 146),
+    "WHITE": (255, 255, 255),
+}
 
 
 def flower(c, x, y, r, petal, center):
+    """Five-petal flower: petals around a center disc."""
     for a in range(5):
         ang = -math.pi / 2 + a * 2 * math.pi / 5
         c.circle(x + int(r * 0.62 * math.cos(ang)),
@@ -183,86 +186,98 @@ def flower(c, x, y, r, petal, center):
 
 
 def draw_background(c):
-    c.vgrad(SKY_TOP, SKY_BOT)
+    p = PALETTE
+    c.vgrad(p["SKY_TOP"], p["SKY_BOT"])
     # soft sun glow, top-left
     for r, a in [(760, 0.10), (620, 0.12), (480, 0.14), (340, 0.16)]:
         c.circle(430, 380, r, (255, 244, 200), a)
     # clouds
-    c.ellipse(330, 330, 240, 90, WHITE, 0.55)
-    c.ellipse(480, 300, 180, 75, WHITE, 0.55)
-    c.ellipse(1650, 430, 260, 95, WHITE, 0.5)
-    c.ellipse(1800, 390, 170, 70, WHITE, 0.5)
-    c.ellipse(1420, 240, 170, 65, WHITE, 0.45)
+    c.ellipse(330, 330, 240, 90, p["WHITE"], 0.55)
+    c.ellipse(480, 300, 180, 75, p["WHITE"], 0.55)
+    c.ellipse(1650, 430, 260, 95, p["WHITE"], 0.5)
+    c.ellipse(1800, 390, 170, 70, p["WHITE"], 0.5)
+    c.ellipse(1420, 240, 170, 65, p["WHITE"], 0.45)
     # grass band
     for y in range(1780, S):
         t = (y - 1780) / (S - 1780)
-        col = tuple(int(GRASS_TOP[i] + (GRASS_BOT[i] - GRASS_TOP[i]) * t)
+        col = tuple(int(p["GRASS_TOP"][i] + (p["GRASS_BOT"][i] - p["GRASS_TOP"][i]) * t)
                     for i in range(3))
         c.hline(y, 0, S - 1, col)
     # grass blades
     for x in range(60, S, 170):
-        c.thick_line([(x, 1795), (x + 18, 1735)], 12, GRASS_BOT, 0.9)
+        c.thick_line([(x, 1795), (x + 18, 1735)], 12, p["GRASS_BOT"], 0.9)
     # flowers on the grass
-    flower(c, 210, 1900, 42, WHITE, (255, 205, 60))
+    flower(c, 210, 1900, 42, p["WHITE"], (255, 205, 60))
     flower(c, 1780, 1930, 46, (255, 170, 200), (255, 205, 60))
     flower(c, 330, 1970, 36, (255, 205, 60), (255, 140, 90))
-    flower(c, 1620, 1870, 34, WHITE, (255, 205, 60))
+    flower(c, 1620, 1870, 34, p["WHITE"], (255, 205, 60))
 
 
 def draw_puppy(c):
+    p = PALETTE
     cx = 1024
     # tail peeking on the right
-    c.bezier((1500, 1560), (1620, 1420), (1560, 1300), 90, FUR_DARK)
-    c.bezier((1500, 1560), (1620, 1420), (1560, 1300), 55, FUR)
+    c.bezier((1500, 1560), (1620, 1420), (1560, 1300), 90, p["FUR_DARK"])
+    c.bezier((1500, 1560), (1620, 1420), (1560, 1300), 55, p["FUR"])
     # body
-    c.ellipse(cx, 1620, 560, 420, FUR)
-    c.ellipse(cx, 1700, 380, 280, CREAM2)
+    c.ellipse(cx, 1620, 560, 420, p["FUR"])
+    c.ellipse(cx, 1700, 380, 280, p["CREAM2"])
     # floppy ears (behind the head)
-    c.bezier((660, 600), (520, 850), (540, 1260), 270, FUR_DARK)
-    c.bezier((680, 640), (580, 860), (600, 1180), 170, FUR_MID)
-    c.bezier((1388, 600), (1528, 850), (1508, 1260), 270, FUR_DARK)
-    c.bezier((1368, 640), (1468, 860), (1448, 1180), 170, FUR_MID)
+    c.bezier((660, 600), (520, 850), (540, 1260), 270, p["FUR_DARK"])
+    c.bezier((680, 640), (580, 860), (600, 1180), 170, p["FUR_MID"])
+    c.bezier((1388, 600), (1528, 850), (1508, 1260), 270, p["FUR_DARK"])
+    c.bezier((1368, 640), (1468, 860), (1448, 1180), 170, p["FUR_MID"])
     # head
-    c.circle(cx, 950, 500, FUR)
+    c.circle(cx, 950, 500, p["FUR"])
     # forehead blaze
-    c.ellipse(cx, 690, 150, 230, CREAM, 0.95)
+    c.ellipse(cx, 690, 150, 230, p["CREAM"], 0.95)
     # cheeks
-    c.ellipse(760, 1120, 170, 130, CREAM, 0.9)
-    c.ellipse(1288, 1120, 170, 130, CREAM, 0.9)
+    c.ellipse(760, 1120, 170, 130, p["CREAM"], 0.9)
+    c.ellipse(1288, 1120, 170, 130, p["CREAM"], 0.9)
     # blush
-    c.ellipse(690, 1060, 95, 55, BLUSH, 0.45)
-    c.ellipse(1358, 1060, 95, 55, BLUSH, 0.45)
+    c.ellipse(690, 1060, 95, 55, p["BLUSH"], 0.45)
+    c.ellipse(1358, 1060, 95, 55, p["BLUSH"], 0.45)
     # muzzle
-    c.ellipse(cx, 1230, 250, 165, CREAM)
+    c.ellipse(cx, 1230, 250, 165, p["CREAM"])
     # tongue, sticking out happily
-    c.ellipse(cx, 1380, 105, 120, TONGUE)
-    c.thick_line([(cx, 1320), (cx, 1450)], 9, TONGUE_LINE)
+    c.ellipse(cx, 1380, 105, 120, p["TONGUE"])
+    c.thick_line([(cx, 1320), (cx, 1450)], 9, p["TONGUE_LINE"])
     # nose
-    c.ellipse(cx, 1130, 95, 70, NOSE)
-    c.ellipse(995, 1105, 26, 18, WHITE, 0.85)
+    c.ellipse(cx, 1130, 95, 70, p["NOSE"])
+    c.ellipse(995, 1105, 26, 18, p["WHITE"], 0.85)
     # mouth: down from the nose, then a happy curve each way
-    c.thick_line([(cx, 1200), (cx, 1270)], 15, NOSE)
-    c.bezier((cx, 1270), (970, 1330), (920, 1305), 15, NOSE)
-    c.bezier((cx, 1270), (1078, 1330), (1128, 1305), 15, NOSE)
+    c.thick_line([(cx, 1200), (cx, 1270)], 15, p["NOSE"])
+    c.bezier((cx, 1270), (970, 1330), (920, 1305), 15, p["NOSE"])
+    c.bezier((cx, 1270), (1078, 1330), (1128, 1305), 15, p["NOSE"])
     # big sparkling eyes
     for ex in (800, 1248):
         c.circle(ex, 880, 108, (122, 74, 34), 0.55)  # warm ring
-        c.circle(ex, 880, 98, DARK)
-        c.circle(ex - 30, 845, 30, WHITE)
-        c.circle(ex + 34, 912, 14, WHITE, 0.9)
+        c.circle(ex, 880, 98, p["DARK"])
+        c.circle(ex - 30, 845, 30, p["WHITE"])
+        c.circle(ex + 34, 912, 14, p["WHITE"], 0.9)
     # eyebrows
-    c.bezier((700, 745), (800, 712), (900, 745), 24, BROW)
-    c.bezier((1148, 745), (1248, 712), (1348, 745), 24, BROW)
+    c.bezier((700, 745), (800, 712), (900, 745), 24, p["BROW"])
+    c.bezier((1148, 745), (1248, 712), (1348, 745), 24, p["BROW"])
     # red collar with a gold tag
-    c.arc(cx, 1380, 440, 300, math.radians(25), math.radians(155), 72, COLLAR)
-    c.circle(cx, 1560, 50, TAG)
+    c.arc(cx, 1380, 440, 300, math.radians(25), math.radians(155), 72, p["COLLAR"])
+    c.circle(cx, 1560, 50, p["TAG"])
     c.circle(cx, 1560, 14, (120, 90, 20))
     # front paws with toe lines
-    c.ellipse(800, 1870, 150, 100, CREAM)
-    c.ellipse(1248, 1870, 150, 100, CREAM)
+    c.ellipse(800, 1870, 150, 100, p["CREAM"])
+    c.ellipse(1248, 1870, 150, 100, p["CREAM"])
     for px in (800, 1248):
         c.thick_line([(px - 45, 1810), (px - 45, 1910)], 7, (200, 170, 130))
         c.thick_line([(px + 45, 1810), (px + 45, 1910)], 7, (200, 170, 130))
+
+
+def check_png(data):
+    """Self-check: decode the PNG header (IHDR) and verify the written file."""
+    assert data[:8] == PNG_MAGIC, "not a PNG"
+    assert len(data) <= MAX_BYTES, "entry over 1 MiB: %d bytes" % len(data)
+    ihdr_len, ihdr_type = struct.unpack(">I4s", data[8:16])
+    assert ihdr_type == b"IHDR" and ihdr_len == 13, "bad IHDR chunk"
+    w, h = struct.unpack(">II", data[16:24])
+    assert (w, h) == (1024, 1024), "wrong size: %dx%d" % (w, h)
 
 
 def main():
@@ -282,8 +297,8 @@ def main():
     os.replace(tmp, OUT_PATH)
     with open(OUT_PATH, "rb") as f:
         data = f.read()
-    assert data[:8] == b"\x89PNG\r\n\x1a\n", "not a PNG"
     assert len(data) == len(png), "size changed after write"
+    check_png(data)
     print("wrote %s (%dx%d, %d bytes, sha256 %s)"
           % (OUT_PATH, img.w, img.h, len(data),
              hashlib.sha256(data).hexdigest()))
